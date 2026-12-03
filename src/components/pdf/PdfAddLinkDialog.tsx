@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Paperclip, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EngagementLinkPicker } from '@/components/pdf/EngagementLinkPicker';
+import { PdfAttachmentIcon } from '@/components/pdf/PdfAttachmentIcon';
 import type { TrialBalanceAccount } from '@/data/trialBalanceAccounts';
+import { FILE_ATTACHMENT_RULES, formatAttachmentSize, readPdfAttachment, validateAttachmentFile, type PdfAttachment } from '@/lib/pdfAttachments';
 import {
   engagementLinkLabel,
   getEngagementDocuments,
@@ -27,6 +29,7 @@ const SESSION_LINK_TYPE_KEY = 'pdf-editor-last-link-type';
 const LINK_TYPE_OPTIONS: { value: PdfLinkType; label: string }[] = [
   { value: 'web', label: 'Web URL' },
   { value: 'document', label: 'Document' },
+  { value: 'file-attachment', label: 'File attachment' },
   { value: 'engagement', label: 'Engagement' },
   { value: 'lead-sheet', label: 'Lead sheet' },
   { value: 'trial-balance', label: 'Trial balance' },
@@ -51,6 +54,7 @@ export function PdfAddLinkDialog({
   selectedTbCell,
   onClose,
   onSelectWebUrl,
+  onSelectAttachment,
   onSelectEngagementLink,
   onSelectTrialBalanceGeneral,
   onSelectTrialBalanceAccount,
@@ -61,6 +65,7 @@ export function PdfAddLinkDialog({
   selectedTbCell: string | null;
   onClose: () => void;
   onSelectWebUrl: (url: string) => void;
+  onSelectAttachment: (attachment: PdfAttachment) => void;
   onSelectEngagementLink: (link: PdfEngagementLink, label: string) => void;
   onSelectTrialBalanceGeneral: () => void;
   onSelectTrialBalanceAccount: (account: TrialBalanceAccount, column: TrialBalanceColumn) => void;
@@ -69,6 +74,12 @@ export function PdfAddLinkDialog({
   const [urlValue, setUrlValue] = useState('');
   const [docSearch, setDocSearch] = useState('');
   const [tbSearch, setTbSearch] = useState('');
+  const [attachment, setAttachment] = useState<PdfAttachment | null>(null);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [attachmentReading, setAttachmentReading] = useState(false);
+  const [attachmentDragging, setAttachmentDragging] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const attachmentRequestRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -76,7 +87,43 @@ export function PdfAddLinkDialog({
     setUrlValue('');
     setDocSearch('');
     setTbSearch('');
+    attachmentRequestRef.current += 1;
+    setAttachment(null);
+    setAttachmentError('');
+    setAttachmentReading(false);
+    setAttachmentDragging(false);
+    if (attachmentInputRef.current) attachmentInputRef.current.value = '';
   }, [open]);
+
+  const chooseAttachment = async (file?: File) => {
+    if (!file) return;
+    const request = ++attachmentRequestRef.current;
+    setAttachment(null);
+    setAttachmentError('');
+    const validationError = validateAttachmentFile(file);
+    if (validationError) {
+      setAttachmentError(validationError);
+      return;
+    }
+    setAttachmentReading(true);
+    try {
+      const next = await readPdfAttachment(file);
+      if (request !== attachmentRequestRef.current) return;
+      setAttachment(next);
+    } catch (reason) {
+      if (request === attachmentRequestRef.current) setAttachmentError(reason instanceof Error ? reason.message : 'Unable to read this file. Please try again.');
+    } finally {
+      if (request === attachmentRequestRef.current) setAttachmentReading(false);
+    }
+  };
+
+  const removeAttachment = () => {
+    attachmentRequestRef.current += 1;
+    setAttachment(null);
+    setAttachmentError('');
+    setAttachmentReading(false);
+    if (attachmentInputRef.current) attachmentInputRef.current.value = '';
+  };
 
   const handleTypeChange = (next: PdfLinkType) => {
     setLinkType(next);
@@ -185,6 +232,59 @@ export function PdfAddLinkDialog({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {linkType === 'file-attachment' && (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto">
+            <div className="shrink-0 space-y-2">
+              <input
+                ref={attachmentInputRef}
+                type="file"
+                accept={FILE_ATTACHMENT_RULES.accept}
+                aria-label="Attachment file"
+                className="hidden"
+                onChange={(event) => { void chooseAttachment(event.target.files?.[0]); }}
+              />
+              {attachment ? (
+                <div className="flex h-16 items-center gap-3 rounded-[8px] border border-border bg-background px-3 text-[13px]">
+                  <PdfAttachmentIcon name={attachment.name} mimeType={attachment.mimeType} className="h-5 w-5 shrink-0 text-primary" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-foreground" title={attachment.name}>{attachment.name}</p>
+                    <p className="mt-0.5 text-xs text-foreground">{formatAttachmentSize(attachment.size)}</p>
+                  </div>
+                  <Button type="button" variant="ghost" size="sm" onClick={removeAttachment}>Remove</Button>
+                </div>
+              ) : (
+                <>
+                  <div
+                    role="group"
+                    aria-label="File attachment drop zone"
+                    className={cn(
+                      'flex min-h-36 flex-col items-center justify-center gap-3 rounded-[8px] border border-dashed border-border bg-background px-4 py-6 text-center text-[13px] text-foreground',
+                      attachmentDragging && 'border-primary bg-primary/5',
+                    )}
+                    onDragOver={(event) => { event.preventDefault(); setAttachmentDragging(true); }}
+                    onDragLeave={() => setAttachmentDragging(false)}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setAttachmentDragging(false);
+                      void chooseAttachment(event.dataTransfer.files?.[0]);
+                    }}
+                  >
+                    {attachmentReading ? <Paperclip className="h-6 w-6 animate-pulse text-primary" /> : <Upload className="h-6 w-6 text-primary" />}
+                    <p>{attachmentReading ? 'Reading file…' : 'Drag and drop a file here'}</p>
+                    <Button type="button" variant="secondary" size="sm" disabled={attachmentReading} onClick={() => attachmentInputRef.current?.click()}>Browse</Button>
+                  </div>
+                  <p className="text-xs text-foreground">{FILE_ATTACHMENT_RULES.helperText}</p>
+                </>
+              )}
+              {attachmentError && <p role="alert" className="text-[13px] text-destructive">{attachmentError}</p>}
+            </div>
+            <DialogFooter className="mt-auto shrink-0 flex-row justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+              <Button type="button" disabled={!attachment || attachmentReading} onClick={() => { if (attachment) onSelectAttachment(attachment); }}>Add attachment</Button>
+            </DialogFooter>
           </div>
         )}
 

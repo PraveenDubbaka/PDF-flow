@@ -166,8 +166,9 @@ describe('Engagement hyperlinks', () => {
     expect(engagementLinkTooltip(link)).toBe('B · Accounts Receivable (A/R) · Original · 237,307.23');
     row.original = 141312.25;
   });
-  it('infers all five link types for both new and legacy saved links', () => {
+  it('infers all six link types for both new and legacy saved links', () => {
     expect(inferPdfLinkType({ kind: 'link' })).toBe('web');
+    expect(inferPdfLinkType({ kind: 'link', attachment: { name: 'Evidence.pdf', size: 1200, mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,' } })).toBe('file-attachment');
     expect(inferPdfLinkType({ kind: 'link', engagementLink: { targetId: 'd1', route: 'pdf/d1', reference: '', name: 'Doc.pdf' } })).toBe('document');
     expect(inferPdfLinkType({ kind: 'link', engagementLink: { targetId: 'co-el', route: 'checklist/co-el', reference: 'AL1.1', name: 'Engagement Letter' } })).toBe('engagement');
     expect(inferPdfLinkType({ kind: 'trial-balance', engagementLink: { targetId: 'pr-ca-b', route: 'procedure/pr-ca-b', reference: 'B', name: 'Accounts receivable' } })).toBe('lead-sheet');

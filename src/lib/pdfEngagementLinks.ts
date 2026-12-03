@@ -7,8 +7,9 @@ import {
   type Row,
 } from './tbGroups';
 import { initialGlobalWorksheets, type WorksheetTemplate } from '@/data/globalWorksheets';
+import type { PdfAttachment } from '@/lib/pdfAttachments';
 
-export type PdfLinkType = 'web' | 'document' | 'engagement' | 'lead-sheet' | 'trial-balance';
+export type PdfLinkType = 'web' | 'document' | 'file-attachment' | 'engagement' | 'lead-sheet' | 'trial-balance';
 
 export interface PdfEngagementLink {
   targetId: string;
@@ -216,7 +217,9 @@ export function inferPdfLinkType(item: {
   trialBalanceLink?: unknown;
   trialBalanceGeneral?: boolean;
   engagementLink?: PdfEngagementLink;
+  attachment?: PdfAttachment;
 }): PdfLinkType {
+  if (item.attachment) return 'file-attachment';
   if (item.trialBalanceLink || item.trialBalanceGeneral || (item.kind === 'trial-balance' && !item.engagementLink)) {
     return 'trial-balance';
   }

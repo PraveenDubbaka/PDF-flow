@@ -176,6 +176,7 @@ describe('PDF editor workspace controls', () => {
     const existingLinks: PdfEditState['annotations'] = [
       { id: 'l-web', kind: 'link', page: 1, x: 10, y: 10, width: 4, height: 4, color: '#1C63A6', label: 'https://countable.co', value: 'https://countable.co' },
       { id: 'l-doc', kind: 'link', page: 1, x: 10, y: 20, width: 4, height: 4, color: '#1C63A6', label: 'AR Aging Summary 2025.pdf', value: 'AR Aging Summary 2025.pdf', engagementLink: { targetId: 'ls-doc-b-1', route: 'procedure/aud-wp-b', reference: '', name: 'AR Aging Summary 2025.pdf', kind: 'document', documentId: 'ls-doc-b-1' } },
+      { id: 'l-file', kind: 'link', page: 1, x: 10, y: 25, width: 4, height: 4, color: '#1C63A6', label: 'Evidence.pdf', value: 'Evidence.pdf', attachment: { name: 'Evidence.pdf', size: 2048, mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,JVBERi0=' } },
       { id: 'l-eng', kind: 'link', page: 1, x: 10, y: 30, width: 4, height: 4, color: '#1C63A6', label: 'AL1.1 Engagement Letter', value: 'AL1.1 Engagement Letter', engagementLink: { targetId: 'aud-el', route: 'checklist/aud-el', reference: 'AL1.1', name: 'Engagement Letter' } },
       { id: 'l-ls', kind: 'trial-balance', page: 1, x: 10, y: 40, width: 4, height: 4, color: '#2563eb', label: 'B · Accounts Receivable (A/R) · PY1', value: 'B · Accounts Receivable (A/R) · PY1', engagementLink: { targetId: 'aud-wp-b', route: 'procedure/aud-wp-b', reference: 'B', name: 'Accounts Receivable (A/R)', lineId: '1100', column: 'PY1' } },
       { id: 'l-tb', kind: 'trial-balance', page: 1, x: 10, y: 50, width: 4, height: 4, color: '#2563eb', label: '1010 Cash & Bank · PY1', value: '1010 Cash & Bank · PY1', trialBalanceLink: { accountNo: '1010', description: 'Cash & Bank', column: 'PY1' } },
@@ -191,10 +192,11 @@ describe('PDF editor workspace controls', () => {
     expect(screen.queryByRole('button', { name: 'Hyperlinks' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Trial balance' })).not.toBeInTheDocument();
 
-    // Combined links panel shows all 5 link types with their type icons
+    // Combined links panel shows all 6 link types with their type icons
     fireEvent.click(screen.getByRole('button', { name: 'Link' }));
     expect(screen.getByLabelText('Web URL link')).toBeInTheDocument();
     expect(screen.getByLabelText('Document link')).toBeInTheDocument();
+    expect(screen.getByLabelText('File attachment')).toBeInTheDocument();
     expect(screen.getByLabelText('Engagement link')).toBeInTheDocument();
     expect(screen.getByLabelText('Lead sheet link')).toBeInTheDocument();
     expect(screen.getByLabelText('Trial balance link')).toBeInTheDocument();
@@ -204,6 +206,43 @@ describe('PDF editor workspace controls', () => {
     expect(screen.getByText('To place a link, click on the page.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('To place a link, click on the page.')).not.toBeInTheDocument();
+  });
+
+  it('places and saves a file attachment, supports undo/redo, and opens its preview without navigation', async () => {
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    const pageEl = document.querySelector('[data-pdf-page="1"]');
+    if (!(pageEl instanceof HTMLElement)) throw new Error('Page missing');
+    vi.spyOn(pageEl, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 612, height: 792, right: 612, bottom: 792, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.click(pageEl, { clientX: 120, clientY: 160 });
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Link type' }));
+    fireEvent.click(screen.getByRole('option', { name: 'File attachment' }));
+    fireEvent.change(screen.getByLabelText('Attachment file'), { target: { files: [new File(['png'], 'photo.png', { type: 'image/png' })] } });
+    const addAttachment = screen.getByRole('button', { name: 'Add attachment' });
+    await waitFor(() => expect(addAttachment).toBeEnabled());
+    fireEvent.click(addAttachment);
+
+    const placed = document.querySelector('[data-annotation-id]');
+    if (!(placed instanceof HTMLElement)) throw new Error('Attachment link missing');
+    expect(placed).toHaveTextContent('photo.png');
+    expect(placed).toHaveAttribute('title', 'photo.png · 3 B');
+    expect(screen.getByLabelText('File attachment')).toBeInTheDocument();
+    await waitFor(() => expect(persistPdfEditState).toHaveBeenCalled());
+    const savedState = vi.mocked(persistPdfEditState).mock.calls.at(-1)?.[1];
+    expect(savedState?.annotations[0]?.attachment).toEqual(expect.objectContaining({ name: 'photo.png', size: 3, dataUrl: expect.stringMatching(/^data:image\/png;base64,/) }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(document.querySelector('[data-annotation-id]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    const restored = document.querySelector('[data-annotation-id]');
+    if (!(restored instanceof HTMLElement)) throw new Error('Restored attachment missing');
+    fireEvent.click(restored);
+    expect(await screen.findByTestId('attachment-preview-modal')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'photo.png' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close attachment preview' }));
+    expect(screen.queryByTestId('attachment-preview-modal')).not.toBeInTheDocument();
   });
 
   it('persists per-user default annotation style across documents and applies only to new annotations', async () => {

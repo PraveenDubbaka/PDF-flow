@@ -2,6 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import type { PdfTrialBalanceLink } from '@/lib/pdfTrialBalance';
 import type { PdfEngagementLink } from '@/lib/pdfEngagementLinks';
+import type { PdfAttachment } from '@/lib/pdfAttachments';
 import { normalizeWatermarks } from '@/lib/pdfWatermarks';
 
 export const PDF_BUCKET = 'engagement-pdfs';
@@ -81,6 +82,7 @@ export interface PdfAnnotation {
   trialBalanceLink?: PdfTrialBalanceLink;
   trialBalanceGeneral?: boolean;
   engagementLink?: PdfEngagementLink;
+  attachment?: PdfAttachment;
   richText?: string;
   fillColor?: string;
   textColor?: string;

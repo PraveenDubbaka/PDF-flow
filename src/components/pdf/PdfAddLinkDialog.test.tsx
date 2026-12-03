@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { PdfAddLinkDialog } from './PdfAddLinkDialog';
@@ -27,6 +27,7 @@ function renderDialog(overrides?: Partial<React.ComponentProps<typeof PdfAddLink
     selectedTbCell: null,
     onClose: vi.fn(),
     onSelectWebUrl: vi.fn(),
+    onSelectAttachment: vi.fn(),
     onSelectEngagementLink: vi.fn(),
     onSelectTrialBalanceGeneral: vi.fn(),
     onSelectTrialBalanceAccount: vi.fn(),
@@ -113,7 +114,51 @@ describe('PdfAddLinkDialog consolidated link picker', () => {
     expect(props.onSelectTrialBalanceAccount).toHaveBeenCalledWith(ACCOUNTS[0], 'PY1');
   }, 15000);
 
-  it('keeps identical fixed width and height classes across all five link types, expansions, and empty searches', () => {
+  it('lists File attachment directly after Document and validates, picks, removes, submits, and remembers files', async () => {
+    const { rerender, props } = renderDialog();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Link type' }));
+    const labels = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(labels.indexOf('File attachment')).toBe(labels.indexOf('Document') + 1);
+    fireEvent.click(screen.getByRole('option', { name: 'File attachment' }));
+
+    const input = screen.getByLabelText('Attachment file');
+    const add = screen.getByRole('button', { name: 'Add attachment' });
+    expect(add).toBeDisabled();
+    expect(screen.getByText('PDF, images, Word, Excel or CSV · up to 25 MB')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { files: [new File(['plain'], 'notes.txt', { type: 'text/plain' })] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('This file type isn’t supported');
+    expect(add).toBeDisabled();
+
+    const oversize = new File(['large'], 'large.png', { type: 'image/png' });
+    Object.defineProperty(oversize, 'size', { value: 25 * 1024 * 1024 + 1 });
+    fireEvent.change(input, { target: { files: [oversize] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('too large');
+    expect(add).toBeDisabled();
+
+    fireEvent.change(input, { target: { files: [new File(['a,b'], 'evidence.csv', { type: 'text/csv' })] } });
+    expect(await screen.findByText('evidence.csv')).toBeInTheDocument();
+    expect(screen.getByText('3 B')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'File attachment drop zone' })).not.toBeInTheDocument();
+    await waitFor(() => expect(add).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('group', { name: 'File attachment drop zone' })).toBeInTheDocument();
+    expect(add).toBeDisabled();
+
+    fireEvent.change(input, { target: { files: [new File(['a,b'], 'evidence.csv', { type: 'text/csv' })] } });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    expect(props.onSelectAttachment).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'evidence.csv', size: 3, mimeType: 'text/csv', dataUrl: expect.stringMatching(/^data:text\/csv;base64,/),
+    }));
+
+    rerender(<TooltipProvider><PdfAddLinkDialog {...props} open={false} /></TooltipProvider>);
+    rerender(<TooltipProvider><PdfAddLinkDialog {...props} open={true} /></TooltipProvider>);
+    expect(screen.getByRole('combobox', { name: 'Link type' })).toHaveTextContent('File attachment');
+  });
+
+  it('keeps identical fixed width and height classes across all six link types, expansions, and empty searches', () => {
     renderDialog();
     const expectedSizeClasses = [
       'w-[840px]',
@@ -135,6 +180,9 @@ describe('PdfAddLinkDialog consolidated link picker', () => {
     expect(assertDialogFixed()).toBe(baseline);
     fireEvent.change(screen.getByRole('textbox', { name: 'Search documents' }), { target: { value: 'zzzz-no-match' } });
     expect(screen.getByText('No documents found')).toBeInTheDocument();
+    expect(assertDialogFixed()).toBe(baseline);
+
+    chooseLinkType('File attachment');
     expect(assertDialogFixed()).toBe(baseline);
 
     chooseLinkType('Engagement');

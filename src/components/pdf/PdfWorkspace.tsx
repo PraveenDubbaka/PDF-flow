@@ -5,7 +5,7 @@ import './pdf-page-bar.css';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, BookOpen, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, ClipboardCheck,
   Copy, Crosshair, Download, ExternalLink, FileText, Globe, Highlighter, Image, Landmark, Link2, Loader2, LockKeyhole,
-  History, MessageSquare, MousePointer2, Pen, Pencil, Plus, Redo2, RotateCcw, RotateCw, Save, ScanText, Search, ShieldCheck, Signature, Sparkles, Square,
+  History, MessageSquare, MousePointer2, Paperclip, Pen, Pencil, Plus, Redo2, RotateCcw, RotateCw, Save, ScanText, Search, ShieldCheck, Signature, Sparkles, Square,
   Strikethrough, TextCursorInput, Trash2, Underline, Undo2, X, ZoomIn, ZoomOut, Check, ArrowUpRight, PencilLine, MessageSquareText,
 } from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist';
@@ -62,6 +62,8 @@ import {
   type PdfAnnotationStyleDefaults,
 } from '@/lib/pdfAnnotationDefaults';
 import { PdfEditSplitButton } from '@/components/pdf/PdfEditSplitButton';
+import { AttachmentPreviewModal } from '@/components/pdf/AttachmentPreviewModal';
+import { attachmentTooltip, type PdfAttachment } from '@/lib/pdfAttachments';
 import { engagementLinkTooltip, engagementTargetPath, inferPdfLinkType, type PdfEngagementLink, type PdfLinkType } from '@/lib/pdfEngagementLinks';
 import {
   applyWatermarkToPages,
@@ -303,9 +305,10 @@ function CalcAmountInput({ index, value, linked, picking, onValue, onOperator, o
 
 const PLACE_NOUN: Partial<Record<PdfAnnotationKind, string>> = { link: 'link', comment: 'comment', callout: 'callout', signature: 'signature' };
 
-function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, color, fillColor, textColor, editing, watermark, editingTextId, onEditText, onEditSignature, onAdd, onSelect, selectedId, highlight, onUpdate, onDelete, placingCalc, onPlaceCalc, pickingValue, onPickValue, sourceHighlight, calculations, hoveredCalcId, onHoverCalc, pulseCalc, placeNoun, onTrialBalanceLink, trialBalanceAccounts }: {
+function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, color, fillColor, textColor, editing, watermark, editingTextId, onEditText, onEditSignature, onAdd, onSelect, selectedId, highlight, onUpdate, onDelete, placingCalc, onPlaceCalc, pickingValue, onPickValue, sourceHighlight, calculations, hoveredCalcId, onHoverCalc, pulseCalc, placeNoun, onTrialBalanceLink, onOpenAttachment, trialBalanceAccounts }: {
   placeNoun?: string | null;
   onTrialBalanceLink: (annotation: PdfAnnotation) => void;
+  onOpenAttachment: (attachment: PdfAttachment) => void;
   trialBalanceAccounts: TrialBalanceAccount[];
   pdf: pdfjs.PDFDocumentProxy;
   pageNumber: number;
@@ -632,6 +635,7 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
           onClick={(event) => {
             event.stopPropagation();
             if (suppressClick.current) { suppressClick.current = false; return; }
+            if (annotation.attachment && !activeKind) { onSelect(annotation.id); onOpenAttachment(annotation.attachment); return; }
             if ((annotation.kind === 'trial-balance' || annotation.engagementLink) && !activeKind) { onTrialBalanceLink(annotation); return; }
             onSelect(annotation.id);
             if (annotation.kind === 'link' && !activeKind && annotation.value && /^https?:\/\//i.test(annotation.value)) {
@@ -667,7 +671,7 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
             backgroundColor: annotation.kind === 'highlight' ? annotation.color : (isRichBox || annotation.kind === 'rectangle' || annotation.kind === 'circle') ? (annotation.fillColor ?? 'transparent') : undefined,
             boxShadow: annotation.kind === 'calculation' && (pulsingId === annotation.id || hoveredCalcId === annotation.id) ? `0 0 0 3px ${annotation.color}66` : undefined,
           }}
-          title={annotation.kind === 'trial-balance' ? tbTooltip : annotation.kind === 'link' ? annotation.engagementLink ? engagementLinkTooltip(annotation.engagementLink) : annotation.value ?? annotation.label : annotation.kind === 'signature' ? formatSignatureListTitle(annotation) : annotation.label}
+          title={annotation.kind === 'trial-balance' ? tbTooltip : annotation.kind === 'link' ? annotation.attachment ? attachmentTooltip(annotation.attachment) : annotation.engagementLink ? engagementLinkTooltip(annotation.engagementLink) : annotation.value ?? annotation.label : annotation.kind === 'signature' ? formatSignatureListTitle(annotation) : annotation.label}
         >
           {annotation.kind === 'freehand' && annotation.points && <svg className="h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points={annotation.points.map((p) => `${(p.x - annotation.x) / annotation.width * 100},${(p.y - annotation.y) / annotation.height * 100}`).join(' ')} fill="none" stroke={annotation.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" /></svg>}
           {annotation.kind === 'strikeout' && annotation.regions && <svg className="h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">{annotation.regions.map((r, index) => <line key={index} x1={(r.x - annotation.x) / annotation.width * 100} x2={(r.x + r.width - annotation.x) / annotation.width * 100} y1={(r.y + r.height / 2 - annotation.y) / annotation.height * 100} y2={(r.y + r.height / 2 - annotation.y) / annotation.height * 100} stroke={annotation.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />)}</svg>}
@@ -761,9 +765,9 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
           )}
           {annotation.kind === 'link' && (
             <Tooltip><TooltipTrigger asChild><span className="flex min-w-0 items-center gap-1">
-              <Link2 className="h-3 w-3 shrink-0" style={{ color: annotation.color }} />
+              {annotation.attachment ? <Paperclip className="h-3 w-3 shrink-0" style={{ color: annotation.color }} /> : <Link2 className="h-3 w-3 shrink-0" style={{ color: annotation.color }} />}
               <span className="truncate text-[10px] font-medium underline" style={{ color: annotation.color }}>{annotation.value ?? annotation.label}</span>
-            </span></TooltipTrigger><TooltipContent>{annotation.engagementLink ? engagementLinkTooltip(annotation.engagementLink) : annotation.value ?? annotation.label}</TooltipContent></Tooltip>
+            </span></TooltipTrigger><TooltipContent>{annotation.attachment ? attachmentTooltip(annotation.attachment) : annotation.engagementLink ? engagementLinkTooltip(annotation.engagementLink) : annotation.value ?? annotation.label}</TooltipContent></Tooltip>
           )}
           {annotation.kind === 'trial-balance' && (
             <Tooltip><TooltipTrigger asChild><span className="flex min-w-0 items-center gap-1">
@@ -890,6 +894,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
   const [pendingAnnotation, setPendingAnnotation] = useState<PdfAnnotation | null>(null);
   const [pendingValue, setPendingValue] = useState('');
   const [signatureDialog, setSignatureDialog] = useState<{ annotation: PdfAnnotation; isEdit: boolean } | null>(null);
+  const [attachmentPreview, setAttachmentPreview] = useState<PdfAttachment | null>(null);
   const [selectedTbCell, setSelectedTbCell] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1332,6 +1337,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
   }, [activeFillColor, activeTextColor, commitUndoable]);
 
   const openTrialBalanceLink = async (annotation: PdfAnnotation) => {
+    if (annotation.attachment) { setAttachmentPreview(annotation.attachment); return; }
     const link = resolveTrialBalanceLink(annotation, trialBalanceAccounts);
     if ((!link && !annotation.trialBalanceGeneral && !annotation.engagementLink) || !engagementId) return;
     if (!manualSave && JSON.stringify(editState) !== lastPersisted.current) {
@@ -2235,7 +2241,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
       return (
         <div className="space-y-3">
           <p className="text-xs font-semibold text-foreground">LINKS</p>
-          <p className="text-xs text-foreground">Click anywhere on the page to place a link, then choose a web URL, document, engagement item, lead sheet, or trial balance account.</p>
+          <p className="text-xs text-foreground">Click anywhere on the page to place a link, then choose a web URL, document, file attachment, engagement item, lead sheet, or trial balance account.</p>
           <Button variant={activeKind === 'link' ? 'default' : 'secondary'} aria-pressed={activeKind === 'link'} className="w-full" onClick={() => setActiveKind(activeKind === 'link' ? null : 'link')}>Add link</Button>
           {links.map((item) => (
             <AnnotationRow
@@ -2243,7 +2249,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
               item={item}
               selected={selectedAnnotationId === item.id}
               onSelect={() => {
-                if (item.kind === 'trial-balance' || item.engagementLink) { void openTrialBalanceLink(item); return; }
+                if (item.kind === 'trial-balance' || item.engagementLink || item.attachment) { void openTrialBalanceLink(item); return; }
                 setSelectedAnnotationId(item.id);
                 setPage(Math.max(1, visiblePages.indexOf(item.page) + 1));
               }}
@@ -2728,7 +2734,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
           </div>
           </div>
           {editing && (calcPlacement || calcPick || (activeKind && (PLACE_NOUN[activeKind] || activeKind === 'redaction'))) && <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-primary/10 px-4"><span className="text-[13px] font-medium text-primary">{calcPlacement ? 'To place a calculation, click on the page.' : calcPick ? (calcPick.target === 'compare' ? 'Compare by: click a figure on the page' : 'Pick from page: click a number on the page') : activeKind === 'link' ? 'To place a link, click on the page.' : activeKind === 'comment' ? 'To place a comment, click on the respective line item.' : activeKind === 'redaction' ? 'To add a redaction, drag over the area to redact.' : `To place a ${activeKind ? PLACE_NOUN[activeKind] : ''}, click on the respective line item.`}</span><Button variant="ghost" size="sm" className="h-7" onClick={() => { setActiveKind(null); setCalcPick(null); setCalcPlacement(false); }}>Cancel</Button></div>}
-          <div ref={viewerRef} className={cn("min-h-0 flex-1 overflow-auto bg-muted/30", toolsCollapsed && "overflow-x-hidden")}><div className="flex min-h-full w-max min-w-full items-start justify-center p-6"><CanvasPage onTrialBalanceLink={openTrialBalanceLink} trialBalanceAccounts={trialBalanceAccounts} pdf={pdf} pageNumber={currentSourcePage} zoom={effectiveZoom} rotation={editState.rotations[String(currentSourcePage)] ?? 0} annotations={pageAnnotations} activeKind={editing ? activeKind : null} color={activeColor} fillColor={activeFillColor} textColor={activeTextColor} editing={editing} watermark={currentPageWatermark} editingTextId={editing ? editingTextId : null} onEditText={setEditingTextId} onEditSignature={(sig) => setSignatureDialog({ annotation: sig, isEdit: true })} onAdd={addAnnotation} onSelect={setSelectedAnnotationId} selectedId={selectedAnnotationId} highlight={searchHighlight} onUpdate={updateAnnotation} onDelete={deleteAnnotation} placingCalc={editing && calcPlacement} onPlaceCalc={placeCalculation} pickingValue={editing && !!calcPick} onPickValue={handlePickValue} sourceHighlight={editing && activePanel === 'calculations' ? calcHover : null} calculations={editState.calculations} hoveredCalcId={hoveredCalcId} onHoverCalc={setHoveredCalcId} pulseCalc={pulseCalc} placeNoun={editing && activeKind ? PLACE_NOUN[activeKind] ?? null : null} /></div></div>
+          <div ref={viewerRef} className={cn("min-h-0 flex-1 overflow-auto bg-muted/30", toolsCollapsed && "overflow-x-hidden")}><div className="flex min-h-full w-max min-w-full items-start justify-center p-6"><CanvasPage onTrialBalanceLink={openTrialBalanceLink} onOpenAttachment={setAttachmentPreview} trialBalanceAccounts={trialBalanceAccounts} pdf={pdf} pageNumber={currentSourcePage} zoom={effectiveZoom} rotation={editState.rotations[String(currentSourcePage)] ?? 0} annotations={pageAnnotations} activeKind={editing ? activeKind : null} color={activeColor} fillColor={activeFillColor} textColor={activeTextColor} editing={editing} watermark={currentPageWatermark} editingTextId={editing ? editingTextId : null} onEditText={setEditingTextId} onEditSignature={(sig) => setSignatureDialog({ annotation: sig, isEdit: true })} onAdd={addAnnotation} onSelect={setSelectedAnnotationId} selectedId={selectedAnnotationId} highlight={searchHighlight} onUpdate={updateAnnotation} onDelete={deleteAnnotation} placingCalc={editing && calcPlacement} onPlaceCalc={placeCalculation} pickingValue={editing && !!calcPick} onPickValue={handlePickValue} sourceHighlight={editing && activePanel === 'calculations' ? calcHover : null} calculations={editState.calculations} hoveredCalcId={hoveredCalcId} onHoverCalc={setHoveredCalcId} pulseCalc={pulseCalc} placeNoun={editing && activeKind ? PLACE_NOUN[activeKind] ?? null : null} /></div></div>
         </section>
         {editing && <aside style={{ width: toolsCollapsed ? 48 : editPanelWidth }} className={cn("relative flex min-h-0 shrink-0 border-l border-border bg-card", !toolsCollapsed && "pdf-edit-panel min-w-[360px] max-w-[calc(100vw-64px)]")}>
           {toolsCollapsed ? <div className="flex w-12 justify-center pt-2"><Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Expand Tools Panel" onClick={() => setToolsCollapsed(false)}><ToolsPanelIcon /></Button></TooltipTrigger><TooltipContent side="left">Expand Tools Panel</TooltipContent></Tooltip></div> : <>
@@ -2759,6 +2765,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AttachmentPreviewModal attachment={attachmentPreview} onClose={() => setAttachmentPreview(null)} />
       <PdfSignatureDialog
         open={!!signatureDialog}
         editingAnnotation={signatureDialog?.isEdit ? signatureDialog.annotation : null}
@@ -2774,6 +2781,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
         selectedTbCell={selectedTbCell}
         onClose={() => { setPendingAnnotation(null); setPendingValue(''); }}
         onSelectWebUrl={(url) => confirmStructuredLink({}, url)}
+        onSelectAttachment={(attachment) => confirmStructuredLink({ attachment }, attachment.name)}
         onSelectEngagementLink={(link: PdfEngagementLink, label: string) => confirmStructuredLink({ engagementLink: link }, label)}
         onSelectTrialBalanceGeneral={() => confirmStructuredLink({ trialBalanceGeneral: true }, 'Trial Balance')}
         onSelectTrialBalanceAccount={confirmTrialBalanceAccount}
@@ -2803,6 +2811,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
 const LINK_TYPE_META: Record<PdfLinkType, { icon: React.ElementType; label: string }> = {
   web: { icon: Globe, label: 'Web URL link' },
   document: { icon: FileText, label: 'Document link' },
+  'file-attachment': { icon: Paperclip, label: 'File attachment' },
   engagement: { icon: ClipboardCheck, label: 'Engagement link' },
   'lead-sheet': { icon: BookOpen, label: 'Lead sheet link' },
   'trial-balance': { icon: Landmark, label: 'Trial balance link' },
