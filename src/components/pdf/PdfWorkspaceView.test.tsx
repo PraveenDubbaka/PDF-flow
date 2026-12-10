@@ -270,10 +270,10 @@ describe('PDF editor workspace controls', () => {
     const firstDoc = await setup({ annotations: [existingBox] }, 'pdf-doc-1');
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
-    // Update default colours to green text, green border, white background
+    // Update default colours to green text, green border, white fill
     fireEvent.click(screen.getByRole('button', { name: 'Default text colour #22c55e' }));
     fireEvent.click(screen.getByRole('button', { name: 'Default border colour #22c55e' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Default background #ffffff' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Default fill #ffffff' }));
 
     expect(savedDefaults).toEqual({ textColor: '#22c55e', borderColor: '#22c55e', fillColor: '#ffffff' });
 

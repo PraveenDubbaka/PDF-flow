@@ -36,3 +36,5 @@
 - Share the standalone read-only `DocumentPreviewModal.tsx` (with `documentPreviewPdf.ts`, `engagementDocumentPreview.ts`, `pdfPrint.ts`, `PdfPreviewControls.tsx`, and `pdfPreviewView.ts`) across all engagement letter views, custom letter sections, and Financial Statement reports/pages—generating selectable-text PDFs from each document's own content while keeping `PdfWorkspace` free of Fit, Rotate, and Print.
 
 - Use persisted defaults as the only new-annotation colour source; show compact override swatches only for selected annotations so shape fills remain editable without changing defaults.
+- Keep text box and callout colours (text, highlight, fill, border with No border) in the toolbar above the text; the side panel shows only a pointer for them plus the Default colours section, and list rows omit their colour swatch. Call box background "Fill" everywhere.
+- New text boxes carry `autoFit` and size to their text through `src/lib/pdfAutoFit.ts` (wrapping at the right page edge) until a manual resize clears it; `noBorder` hides the border on screen and in export while keeping `color`.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Ban, Bold, ChevronDown, Highlighter, Italic, PaintBucket, Palette, Strikethrough, Underline } from 'lucide-react';
+import { Ban, Bold, ChevronDown, Highlighter, Italic, PaintBucket, Palette, Square, Strikethrough, Underline } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   applyFormatToRange,
@@ -12,21 +12,28 @@ import { cn } from '@/lib/utils';
 
 const FONT_SIZES = [10, 12, 14, 16, 20, 24] as const;
 
-type PickerMenu = 'size' | 'text' | 'highlight' | 'fill' | null;
+type PickerMenu = 'size' | 'text' | 'highlight' | 'fill' | 'border' | null;
 
 export function PdfTextFormatToolbar({
   editorRef,
   colors,
   fillColor,
+  borderColor,
+  noBorder,
   defaultTextColor,
   onFillColor,
+  onBorderColor,
   onFormatChange,
 }: {
   editorRef: RefObject<HTMLDivElement | null>;
   colors: string[];
   fillColor?: string;
+  borderColor?: string;
+  noBorder?: boolean;
   defaultTextColor?: string;
   onFillColor: (color: string | undefined) => void;
+  /** `null` hides the border. Omit to leave border styling out of the toolbar. */
+  onBorderColor?: (color: string | null) => void;
   onFormatChange: () => void;
 }) {
   const [openMenu, setOpenMenu] = useState<PickerMenu>(null);
@@ -192,7 +199,7 @@ export function PdfTextFormatToolbar({
       <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
 
       <div className="relative">
-        <Button type="button" variant={openMenu === 'text' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Text colour" aria-expanded={openMenu === 'text'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'text' ? null : 'text'))}>
+        <Button type="button" variant={openMenu === 'text' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Text colour" title="Text colour" aria-expanded={openMenu === 'text'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'text' ? null : 'text'))}>
           <Palette className="h-3.5 w-3.5" />
         </Button>
         {openMenu === 'text' && (
@@ -217,7 +224,7 @@ export function PdfTextFormatToolbar({
       </div>
 
       <div className="relative">
-        <Button type="button" variant={openMenu === 'highlight' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Highlight colour" aria-expanded={openMenu === 'highlight'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'highlight' ? null : 'highlight'))}>
+        <Button type="button" variant={openMenu === 'highlight' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Highlight colour" title="Highlight text" aria-expanded={openMenu === 'highlight'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'highlight' ? null : 'highlight'))}>
           <Highlighter className="h-3.5 w-3.5" />
         </Button>
         {openMenu === 'highlight' && (
@@ -253,18 +260,36 @@ export function PdfTextFormatToolbar({
       </div>
 
       <div className="relative">
-        <Button type="button" variant={openMenu === 'fill' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Box fill colour" aria-expanded={openMenu === 'fill'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'fill' ? null : 'fill'))}>
+        <Button type="button" variant={openMenu === 'fill' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Fill" title="Fill" aria-expanded={openMenu === 'fill'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'fill' ? null : 'fill'))}>
           <PaintBucket className="h-3.5 w-3.5" />
         </Button>
         {openMenu === 'fill' && (
           <div className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-[8px] border border-border bg-popover p-1.5 shadow-elevation-2">
-            <button type="button" aria-label="No fill" title="No fill" onMouseDown={keepFocus} onClick={() => { onFillColor(undefined); setOpenMenu(null); }} className={cn('flex h-5 w-5 items-center justify-center rounded-[4px] border bg-background text-foreground', !fillColor ? 'border-primary ring-1 ring-primary' : 'border-border')}><Ban className="h-3 w-3" /></button>
+            <button type="button" aria-label="No fill" title="No fill" aria-pressed={!fillColor} onMouseDown={keepFocus} onClick={() => { onFillColor(undefined); setOpenMenu(null); }} className={cn('flex h-5 w-5 items-center justify-center rounded-[4px] border bg-background text-foreground', !fillColor ? 'border-primary ring-1 ring-primary' : 'border-border')}><Ban className="h-3 w-3" /></button>
             {fillOptions.map((color) => (
-              <button key={color} type="button" aria-label={`Fill ${color}`} onMouseDown={keepFocus} onClick={() => { onFillColor(color); setOpenMenu(null); }} className={cn('h-5 w-5 rounded-[4px] border', fillColor === color ? 'border-primary ring-1 ring-primary' : 'border-border')} style={{ backgroundColor: color }} />
+              <button key={color} type="button" aria-label={`Fill ${color}`} aria-pressed={fillColor === color} onMouseDown={keepFocus} onClick={() => { onFillColor(color); setOpenMenu(null); }} className={cn('h-5 w-5 rounded-[4px] border', fillColor === color ? 'border-primary ring-1 ring-primary' : 'border-border')} style={{ backgroundColor: color }} />
             ))}
           </div>
         )}
       </div>
+      {onBorderColor && (
+        <div className="relative">
+          <Button type="button" variant={openMenu === 'border' ? 'secondary' : 'ghost'} size="icon-sm" className="h-7 w-7" aria-label="Border" title="Border" aria-expanded={openMenu === 'border'} onMouseDown={keepFocus} onClick={() => setOpenMenu((m) => (m === 'border' ? null : 'border'))}>
+            <Square className="h-3.5 w-3.5" style={noBorder ? undefined : { color: borderColor }} />
+          </Button>
+          {openMenu === 'border' && (
+            <div className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-[8px] border border-border bg-popover p-1.5 shadow-elevation-2">
+              <button type="button" aria-label="No border" title="No border" aria-pressed={!!noBorder} onMouseDown={keepFocus} onClick={() => { onBorderColor(null); setOpenMenu(null); }} className={cn('flex h-5 w-5 items-center justify-center rounded-[4px] border bg-background text-foreground', noBorder ? 'border-primary ring-1 ring-primary' : 'border-border')}><Ban className="h-3 w-3" /></button>
+              {colors.map((color) => {
+                const active = !noBorder && borderColor?.toLowerCase() === color.toLowerCase();
+                return (
+                  <button key={color} type="button" aria-label={`Border ${color}`} aria-pressed={active} onMouseDown={keepFocus} onClick={() => { onBorderColor(color); setOpenMenu(null); }} className={cn('h-5 w-5 rounded-[4px] border', active ? 'border-primary ring-1 ring-primary' : 'border-border')} style={{ backgroundColor: color }} />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

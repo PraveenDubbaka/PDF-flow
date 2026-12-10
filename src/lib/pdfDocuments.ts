@@ -87,6 +87,10 @@ export interface PdfAnnotation {
   fillColor?: string;
   textColor?: string;
   fixedHeight?: boolean;
+  /** Text boxes and callouts only: hide the border while keeping `color` for re-enabling it. */
+  noBorder?: boolean;
+  /** Text boxes only: the box width and height follow the typed text until the user resizes it. */
+  autoFit?: boolean;
   signerLabel?: string;
   signedDate?: string;
   signatureMode?: 'draw' | 'type' | 'upload';

@@ -113,3 +113,19 @@ describe('Per-user PDF annotation style defaults', () => {
     });
   });
 });
+describe('No border default for text boxes', () => {
+  it('keeps a saved No border default and drops it when false', () => {
+    expect(normalizeAnnotationDefaults({ textColor: '#ef4444', borderColor: '#22c55e', fillColor: null, noBorder: true }))
+      .toEqual({ textColor: '#ef4444', borderColor: '#22c55e', fillColor: null, noBorder: true });
+    expect(normalizeAnnotationDefaults({ textColor: '#ef4444', borderColor: '#22c55e', fillColor: null, noBorder: false }))
+      .toEqual({ textColor: '#ef4444', borderColor: '#22c55e', fillColor: null });
+    expect(isSystemAnnotationDefaults({ ...SYSTEM_ANNOTATION_STYLE_DEFAULTS, noBorder: true })).toBe(false);
+  });
+
+  it('carries No border from a selected text box into Set as my default', () => {
+    const box: PdfAnnotation = { id: 'b', kind: 'text', page: 1, x: 0, y: 0, width: 10, height: 5, color: '#2563eb', noBorder: true, textColor: '#ef4444' };
+    expect(extractAnnotationStyle(box)).toMatchObject({ borderColor: '#2563eb', noBorder: true });
+    const rect: PdfAnnotation = { ...box, kind: 'rectangle' };
+    expect(extractAnnotationStyle(rect).noBorder).toBeUndefined();
+  });
+});

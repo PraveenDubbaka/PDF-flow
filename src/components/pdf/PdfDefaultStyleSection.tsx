@@ -55,15 +55,28 @@ export function PdfDefaultStyleSection({
         <div className="flex items-center gap-2">
           <span className="w-[74px] shrink-0 text-xs text-foreground">Border</span>
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              aria-label="Default border No border"
+              aria-pressed={!!defaults.noBorder}
+              title="No border (text boxes and callouts)"
+              onClick={() => onChange({ noBorder: true })}
+              className={cn(
+                'flex h-5 w-5 items-center justify-center rounded-[5px] border bg-background text-foreground',
+                defaults.noBorder ? 'border-primary ring-2 ring-primary/40' : 'border-border',
+              )}
+            >
+              <Ban className="h-3 w-3" />
+            </button>
             {colors.map((color) => {
-              const active = defaults.borderColor.toLowerCase() === color.toLowerCase();
+              const active = !defaults.noBorder && defaults.borderColor.toLowerCase() === color.toLowerCase();
               return (
                 <button
                   key={color}
                   type="button"
                   aria-label={`Default border colour ${color}`}
                   aria-pressed={active}
-                  onClick={() => onChange({ borderColor: color })}
+                  onClick={() => onChange({ borderColor: color, noBorder: false })}
                   className={cn(
                     'h-5 w-5 rounded-[5px] border',
                     active ? 'border-primary ring-2 ring-primary/40' : 'border-border',
@@ -76,11 +89,11 @@ export function PdfDefaultStyleSection({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="w-[74px] shrink-0 text-xs text-foreground">Background</span>
+          <span className="w-[74px] shrink-0 text-xs text-foreground">Fill</span>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              aria-label="Default background No fill"
+              aria-label="Default fill No fill"
               aria-pressed={defaults.fillColor === null}
               title="No fill"
               onClick={() => onChange({ fillColor: null })}
@@ -97,7 +110,7 @@ export function PdfDefaultStyleSection({
                 <button
                   key={color}
                   type="button"
-                  aria-label={`Default background ${color}`}
+                  aria-label={`Default fill ${color}`}
                   aria-pressed={active}
                   onClick={() => onChange({ fillColor: color })}
                   className={cn(

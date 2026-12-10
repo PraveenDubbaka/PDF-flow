@@ -7,6 +7,8 @@ export interface PdfAnnotationStyleDefaults {
   textColor: string;
   borderColor: string;
   fillColor: string | null;
+  /** Text boxes and callouts start without a border. Shapes keep using `borderColor`. */
+  noBorder?: boolean;
 }
 
 export const SYSTEM_ANNOTATION_STYLE_DEFAULTS: PdfAnnotationStyleDefaults = {
@@ -34,7 +36,7 @@ export function normalizeAnnotationDefaults(raw: unknown): PdfAnnotationStyleDef
     : typeof input.fillColor === 'string'
       ? normalizeColorToHex(input.fillColor) ?? SYSTEM_ANNOTATION_STYLE_DEFAULTS.fillColor
       : SYSTEM_ANNOTATION_STYLE_DEFAULTS.fillColor;
-  return { textColor, borderColor, fillColor };
+  return input.noBorder === true ? { textColor, borderColor, fillColor, noBorder: true } : { textColor, borderColor, fillColor };
 }
 
 export function isSystemAnnotationDefaults(style: PdfAnnotationStyleDefaults): boolean {
@@ -42,6 +44,7 @@ export function isSystemAnnotationDefaults(style: PdfAnnotationStyleDefaults): b
     style.textColor.toLowerCase() === SYSTEM_ANNOTATION_STYLE_DEFAULTS.textColor.toLowerCase()
     && style.borderColor.toLowerCase() === SYSTEM_ANNOTATION_STYLE_DEFAULTS.borderColor.toLowerCase()
     && (style.fillColor?.toLowerCase() ?? null) === SYSTEM_ANNOTATION_STYLE_DEFAULTS.fillColor
+    && !style.noBorder
   );
 }
 
@@ -61,7 +64,8 @@ export function extractAnnotationStyle(
   } else if (annotation.kind === 'signature') {
     textColor = normalizeColorToHex(annotation.inkColor) ?? fallback.textColor;
   }
-  return { textColor, borderColor, fillColor };
+  const isRichBox = annotation.kind === 'text' || annotation.kind === 'callout';
+  return isRichBox && annotation.noBorder ? { textColor, borderColor, fillColor, noBorder: true } : { textColor, borderColor, fillColor };
 }
 
 export function clearPdfAnnotationDefaultsCache(): void {

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PdfAnnotation } from '@/lib/pdfDocuments';
 import { parseRichTextRuns } from '@/lib/pdfRichText';
+import { computeAutoFitSize } from '@/lib/pdfAutoFit';
 import { PdfRichTextBox } from './PdfRichTextBox';
 
 afterEach(() => {
@@ -121,5 +122,78 @@ describe('PdfRichTextBox selection-only formatting', () => {
 
     expect(window.getSelection()?.toString()).toBe('plain');
     expect(sizeBtn.textContent).toContain('20px');
+  });
+});
+describe('PdfRichTextBox auto-fit and border', () => {
+  it('sizes an auto-fit box to its text and stops at the right page edge', () => {
+    const page = { width: 600, height: 800 };
+    const fitted = computeAutoFitSize({ width: 40, height: 16 }, page, { x: 10, y: 10 });
+    expect(fitted.width).toBeCloseTo(((40 + 20) / 600) * 100);
+    expect(fitted.height).toBeCloseTo(((16 + 12) / 800) * 100);
+
+    const tiny = computeAutoFitSize({ width: 0, height: 16 }, page, { x: 10, y: 10 });
+    expect(tiny.width).toBeCloseTo((40 / 600) * 100);
+
+    const capped = computeAutoFitSize({ width: 900, height: 48 }, page, { x: 80, y: 10 });
+    expect(capped.width).toBeCloseTo(20);
+  });
+
+  it('measures the typed text while editing an auto-fit box and commits the fitted size', () => {
+    const onAutoFit = vi.fn();
+    const onCommit = vi.fn();
+    const { container } = render(
+      <div data-pdf-page="1">
+        <PdfRichTextBox
+          annotation={{ ...BASE_BOX, autoFit: true, width: 8, height: 3 }}
+          editing
+          canEdit
+          colors={['#ef4444']}
+          onCommit={onCommit}
+          onFillColor={vi.fn()}
+          onAutoFit={onAutoFit}
+          onClose={vi.fn()}
+        />
+      </div>,
+    );
+    const pageEl = container.querySelector('[data-pdf-page]') as HTMLElement;
+    vi.spyOn(pageEl, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+    const measurer = container.querySelector('[data-auto-fit-measure]') as HTMLElement;
+    expect(measurer).not.toBeNull();
+    Object.defineProperty(measurer, 'offsetWidth', { configurable: true, get: () => 64 });
+    Object.defineProperty(measurer, 'offsetHeight', { configurable: true, get: () => 16 });
+
+    const editor = screen.getByRole('textbox', { name: 'Text box content' });
+    editor.innerHTML = 'BB5';
+    fireEvent.input(editor);
+
+    const expected = computeAutoFitSize({ width: 64, height: 16 }, { width: 600, height: 800 }, { x: BASE_BOX.x, y: BASE_BOX.y });
+    expect(onAutoFit).toHaveBeenLastCalledWith(expected);
+
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    expect(onCommit).toHaveBeenCalledWith(expect.objectContaining({ label: 'BB5', width: expected.width, height: expected.height }));
+  });
+
+  it('offers No border and border colours in the toolbar above the text', () => {
+    const onBorderColor = vi.fn();
+    render(
+      <PdfRichTextBox
+        annotation={BASE_BOX}
+        editing
+        canEdit
+        colors={['#ef4444', '#2563eb']}
+        onCommit={vi.fn()}
+        onFillColor={vi.fn()}
+        onBorderColor={onBorderColor}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Border' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No border' }));
+    expect(onBorderColor).toHaveBeenLastCalledWith(null);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Border' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Border #ef4444' }));
+    expect(onBorderColor).toHaveBeenLastCalledWith('#ef4444');
+    expect(screen.getByRole('button', { name: 'Fill' })).toBeInTheDocument();
   });
 });

@@ -123,16 +123,17 @@ export function drawRichTextBoxToPdf({
   fontBoldItalic: PDFFont;
 }): StyledTextRun[][] {
   const borderColor = hexToRgb(item.color || '#111827');
-  page.drawRectangle({
-    x,
-    y,
-    width: boxWidth,
-    height: boxHeight,
-    borderColor,
-    borderWidth: 1,
-    ...(item.fillColor ? { color: hexToRgb(item.fillColor) } : {}),
-  });
-  if (item.kind === 'callout') {
+  if (!item.noBorder || item.fillColor) {
+    page.drawRectangle({
+      x,
+      y,
+      width: boxWidth,
+      height: boxHeight,
+      ...(item.noBorder ? {} : { borderColor, borderWidth: 1 }),
+      ...(item.fillColor ? { color: hexToRgb(item.fillColor) } : {}),
+    });
+  }
+  if (item.kind === 'callout' && !item.noBorder) {
     page.drawLine({ start: { x, y }, end: { x: x - 6, y: y - 6 }, color: borderColor, thickness: 1 });
   }
 

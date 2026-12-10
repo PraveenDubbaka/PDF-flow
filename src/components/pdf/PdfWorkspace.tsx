@@ -452,10 +452,13 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
     const isRichBox = activeKind === 'text' || activeKind === 'callout';
     const isShapeWithFill = isRichBox || activeKind === 'rectangle' || activeKind === 'circle';
     const isSig = activeKind === 'signature';
+    // Text boxes start small and size to their text as the user types (see PdfRichTextBox auto-fit).
+    const isAutoFit = activeKind === 'text';
     onAdd({
       id: crypto.randomUUID(), kind: activeKind, page: pageNumber, x, y,
-      width: isPoint ? 4 : isRichBox || isSig ? 24 : 18,
-      height: isPoint ? 4 : isRichBox ? 8 : isSig ? 11 : 5,
+      width: isPoint ? 4 : isAutoFit ? Math.min(8, 100 - x) : isRichBox || isSig ? 24 : 18,
+      height: isPoint ? 4 : isAutoFit ? Math.min(3, 100 - y) : isRichBox ? 8 : isSig ? 11 : 5,
+      ...(isAutoFit ? { autoFit: true } : {}),
       color: activeKind === 'comment' ? '#f59e0b' : activeKind === 'link' ? '#1C63A6' : activeKind === 'trial-balance' ? '#2563eb' : color,
       ...(isShapeWithFill && fillColor ? { fillColor } : {}),
       ...(isRichBox && textColor ? { textColor } : {}),
@@ -667,7 +670,7 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
             left: `${boxRect.x}%`, top: `${boxRect.y}%`,
             width: annotation.kind === 'link' || annotation.kind === 'trial-balance' || annotation.kind === 'calculation' || annotation.kind === 'signature' ? 'auto' : `${boxRect.width}%`,
             height: annotation.kind === 'link' || annotation.kind === 'trial-balance' || annotation.kind === 'calculation' || annotation.kind === 'signature' ? 'auto' : `${boxRect.height}%`,
-            borderColor: annotation.color,
+            borderColor: isRichBox && annotation.noBorder ? 'transparent' : annotation.color,
             backgroundColor: annotation.kind === 'highlight' ? annotation.color : (isRichBox || annotation.kind === 'rectangle' || annotation.kind === 'circle') ? (annotation.fillColor ?? 'transparent') : undefined,
             boxShadow: annotation.kind === 'calculation' && (pulsingId === annotation.id || hoveredCalcId === annotation.id) ? `0 0 0 3px ${annotation.color}66` : undefined,
           }}
@@ -689,6 +692,13 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
                   onUpdate?.(annotation.id, changes);
                 }}
                 onFillColor={(nextFill) => onUpdate?.(annotation.id, { fillColor: nextFill })}
+                onBorderColor={(nextBorder) => onUpdate?.(annotation.id, nextBorder === null ? { noBorder: true } : { color: nextBorder, noBorder: false })}
+                onAutoFit={(size) => {
+                  setTextBoxDraft((current) => {
+                    const base = current?.id === annotation.id ? current : { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height };
+                    return { id: annotation.id, ...base, width: size.width, height: size.height };
+                  });
+                }}
                 onAutoGrowHeight={(nextHeight) => {
                   setTextBoxDraft((current) => {
                     const base = current?.id === annotation.id ? current : { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height };
@@ -721,7 +731,8 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
                       nextHeight = Math.min(100 - next.y, (neededPx / bounds.height) * 100);
                     }
                   }
-                  onUpdate?.(annotation.id, { x: next.x, y: next.y, width: next.width, height: nextHeight, fixedHeight });
+                  // A manual resize means the user has chosen the size, so the box stops following its text.
+                  onUpdate?.(annotation.id, { x: next.x, y: next.y, width: next.width, height: nextHeight, fixedHeight, ...(annotation.autoFit ? { autoFit: false } : {}) });
                 }}
               />
             </>
@@ -920,6 +931,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
   const applyDefaultStyle = useCallback((patch: Partial<PdfAnnotationStyleDefaults>) => {
     defaultStyleEditedRef.current = true;
     const next: PdfAnnotationStyleDefaults = { ...defaultStyleRef.current, ...patch };
+    if (!next.noBorder) delete next.noBorder;
     defaultStyleRef.current = next;
     setDefaultStyle(next);
     setActiveColor(next.borderColor);
@@ -1293,6 +1305,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
         ...annotation,
         fillColor: annotation.fillColor ?? activeFillColor,
         textColor: annotation.textColor ?? activeTextColor,
+        ...((annotation.noBorder ?? defaultStyleRef.current.noBorder) ? { noBorder: true } : {}),
         author: annotation.author ?? currentMentionUser.name,
         createdAt: annotation.createdAt ?? new Date().toISOString(),
       };
@@ -2165,15 +2178,20 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
       );
       const shownBorderColor = selectedStyleAnnotation?.color;
       const shownFillColor = selectedStyleAnnotation?.fillColor;
+      // Text box and callout colours live in the toolbar above the text, so the panel only points there.
+      const selectedIsRichBox = selectedStyleAnnotation?.kind === 'text' || selectedStyleAnnotation?.kind === 'callout';
       return (
       <div className="space-y-3">
         <div className="pdf-annotation-grid grid grid-cols-4 gap-2">{ANNOTATION_TOOLS.filter(({ kind }) => kind !== 'signature' || FEATURES.signatureAnnotation).map(({ kind, label, icon: Icon }) => <Tooltip key={kind}><TooltipTrigger asChild><Button variant={(kind === 'select' ? activeKind === null : activeKind === kind) ? 'default' : 'secondary'} aria-pressed={kind === 'select' ? activeKind === null : activeKind === kind} onClick={() => setActiveKind(kind === 'select' ? null : kind as PdfAnnotationKind)} aria-label={label}><Icon /><span className="pdf-annotation-label">{label}</span></Button></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>)}</div>
-        {selectedStyleAnnotation && <div role="group" aria-label="Selected annotation colours" className="space-y-2">
+        {selectedStyleAnnotation && selectedIsRichBox && (
+          <p className="rounded-[8px] bg-muted/40 px-2.5 py-2 text-xs text-foreground">Double-click the {selectedStyleAnnotation.kind === 'callout' ? 'callout' : 'text box'} to change its text colour, highlight, fill and border.</p>
+        )}
+        {selectedStyleAnnotation && !selectedIsRichBox && <div role="group" aria-label="Selected annotation colours" className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="w-10 shrink-0 text-xs text-foreground">Border</span>
             <div className="flex flex-wrap gap-1.5">{COLORS.map((color) => <button key={color} type="button" aria-label={`Colour ${color}`} onClick={() => { if (selectedStyleAnnotation) { updateAnnotation(selectedStyleAnnotation.id, { color }); } }} className={cn('h-5 w-5 rounded-[6px] border', shownBorderColor === color ? 'border-primary ring-2 ring-primary/40' : 'border-border')} style={{ backgroundColor: color }} />)}</div>
           </div>
-          {['text', 'callout', 'rectangle', 'circle'].includes(selectedStyleAnnotation.kind) && <div className="flex items-center gap-2">
+          {['rectangle', 'circle'].includes(selectedStyleAnnotation.kind) && <div className="flex items-center gap-2">
             <span className="w-10 shrink-0 text-xs text-foreground">Fill</span>
             <div className="flex flex-wrap gap-1.5">
               <button type="button" aria-label="No fill" title="No fill" onClick={() => { if (selectedStyleAnnotation && (selectedStyleAnnotation.kind === 'text' || selectedStyleAnnotation.kind === 'callout' || selectedStyleAnnotation.kind === 'rectangle' || selectedStyleAnnotation.kind === 'circle')) { updateAnnotation(selectedStyleAnnotation.id, { fillColor: undefined }); } }} className={cn('flex h-5 w-5 items-center justify-center rounded-[6px] border bg-background text-foreground', !shownFillColor ? 'border-primary ring-2 ring-primary/40' : 'border-border')}><Ban className="h-3.5 w-3.5" /></button>
@@ -2192,7 +2210,7 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
             toast.success('Saved as your default style');
           }}
         />
-        <div className="space-y-2">{editState.annotations.filter((item) => !['comment', 'link', 'trial-balance', 'image', 'calculation', 'redaction'].includes(item.kind)).map((item) => <AnnotationRow key={item.id} item={item} selected={selectedAnnotationId === item.id} onSelect={() => { setSelectedAnnotationId(item.id); setPage(Math.max(1, visiblePages.indexOf(item.page) + 1)); }} onRename={(label) => updateAnnotation(item.id, item.kind === 'signature' ? { signerName: label, signerLabel: formatSignatureCaption(item.signerRole ?? '', label), label: `Signature — ${label || 'Untitled'}` } : { label })} onColor={(color) => updateAnnotation(item.id, item.kind === 'signature' ? { color, inkColor: color } : { color })} onDelete={() => deleteAnnotation(item.id)} />)}</div>
+        <div className="space-y-2">{editState.annotations.filter((item) => !['comment', 'link', 'trial-balance', 'image', 'calculation', 'redaction'].includes(item.kind)).map((item) => <AnnotationRow key={item.id} item={item} selected={selectedAnnotationId === item.id} onSelect={() => { setSelectedAnnotationId(item.id); setPage(Math.max(1, visiblePages.indexOf(item.page) + 1)); }} onRename={(label) => updateAnnotation(item.id, item.kind === 'signature' ? { signerName: label, signerLabel: formatSignatureCaption(item.signerRole ?? '', label), label: `Signature — ${label || 'Untitled'}` } : { label })} onColor={item.kind === 'text' || item.kind === 'callout' ? undefined : (color) => updateAnnotation(item.id, item.kind === 'signature' ? { color, inkColor: color } : { color })} onDelete={() => deleteAnnotation(item.id)} />)}</div>
       </div>
     ); }
     if (activePanel === 'comments') {
@@ -2854,14 +2872,15 @@ function AnnotationRow({ item, selected, onSelect, onRename, onDelete, onColor }
             p.{item.page} {item.kind === 'signature' ? formatSignatureListTitle(item) : (item.label || item.value || item.kind)}
           </button>
         )}
-        <button
-          type="button"
-          aria-label="Change colour"
-          disabled={!onColor}
-          onClick={(event) => { if (stopRowClick) event.stopPropagation(); setPicking((current) => !current); }}
-          className="h-5 w-5 shrink-0 rounded-[5px] border border-border"
-          style={{ backgroundColor: item.color }}
-        />
+        {onColor && (
+          <button
+            type="button"
+            aria-label="Change colour"
+            onClick={(event) => { if (stopRowClick) event.stopPropagation(); setPicking((current) => !current); }}
+            className="h-5 w-5 shrink-0 rounded-[5px] border border-border"
+            style={{ backgroundColor: item.color }}
+          />
+        )}
         {onRename && <Button variant="ghost" size="icon-sm" onClick={(event) => { if (stopRowClick) event.stopPropagation(); setRenaming(true); }} aria-label="Rename"><Pencil /></Button>}
         <Button variant="ghost" size="icon-sm" onClick={(event) => { if (stopRowClick) event.stopPropagation(); onDelete(); }} aria-label="Delete"><Trash2 /></Button>
       </div>
