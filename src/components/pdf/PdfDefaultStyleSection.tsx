@@ -5,21 +5,27 @@ import {
   type PdfAnnotationStyleDefaults,
 } from '@/lib/pdfAnnotationDefaults';
 import { cn } from '@/lib/utils';
+import type { PdfAnnotationKind } from '@/lib/pdfDocuments';
 
 export function PdfDefaultStyleSection({
   colors,
   defaults,
+  activeKind,
   canSetFromSelected,
   onChange,
   onSetFromSelected,
 }: {
   colors: string[];
   defaults: PdfAnnotationStyleDefaults;
+  activeKind: PdfAnnotationKind | null;
   canSetFromSelected: boolean;
   onChange: (patch: Partial<PdfAnnotationStyleDefaults>) => void;
   onSetFromSelected: () => void;
 }) {
   const fillSwatches = ['#ffffff', ...colors];
+  const borderOnly = activeKind === 'rectangle' || activeKind === 'circle' || activeKind === 'arrow' || activeKind === 'freehand';
+  const colourOnly = activeKind === 'highlight' || activeKind === 'underline' || activeKind === 'strikeout' || activeKind === 'squiggly';
+  const showTextAndFill = !borderOnly && !colourOnly;
 
   return (
     <section aria-label="Default colours" className="space-y-2 rounded-[8px] border border-border bg-muted/20 p-2.5">
@@ -29,7 +35,7 @@ export function PdfDefaultStyleSection({
       </div>
 
       <div className="space-y-1.5">
-        <div className="flex items-center gap-2">
+        {showTextAndFill && <div className="flex items-center gap-2">
           <span className="w-[74px] shrink-0 text-xs text-foreground">Text colour</span>
           <div className="flex flex-wrap gap-1.5">
             {colors.map((color) => {
@@ -50,12 +56,12 @@ export function PdfDefaultStyleSection({
               );
             })}
           </div>
-        </div>
+        </div>}
 
         <div className="flex items-center gap-2">
-          <span className="w-[74px] shrink-0 text-xs text-foreground">Border</span>
+          <span className="w-[74px] shrink-0 text-xs text-foreground">{colourOnly ? 'Colour' : 'Border'}</span>
           <div className="flex flex-wrap gap-1.5">
-            <button
+            {showTextAndFill && <button
               type="button"
               aria-label="Default border No border"
               aria-pressed={!!defaults.noBorder}
@@ -67,9 +73,9 @@ export function PdfDefaultStyleSection({
               )}
             >
               <Ban className="h-3 w-3" />
-            </button>
+            </button>}
             {colors.map((color) => {
-              const active = !defaults.noBorder && defaults.borderColor.toLowerCase() === color.toLowerCase();
+              const active = (!showTextAndFill || !defaults.noBorder) && defaults.borderColor.toLowerCase() === color.toLowerCase();
               return (
                 <button
                   key={color}
@@ -88,7 +94,7 @@ export function PdfDefaultStyleSection({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {showTextAndFill && <div className="flex items-center gap-2">
           <span className="w-[74px] shrink-0 text-xs text-foreground">Fill</span>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -122,7 +128,7 @@ export function PdfDefaultStyleSection({
               );
             })}
           </div>
-        </div>
+        </div>}
       </div>
 
       {canSetFromSelected && (

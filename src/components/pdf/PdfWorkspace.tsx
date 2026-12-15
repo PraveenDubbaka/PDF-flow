@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './pdf-panel-reflow.css';
 import './pdf-page-bar.css';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, BookOpen, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, ClipboardCheck,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, ClipboardCheck,
   Copy, Crosshair, Download, ExternalLink, FileText, Globe, Highlighter, Image, Landmark, Link2, Loader2, LockKeyhole,
   History, MessageSquare, MousePointer2, Paperclip, Pen, Pencil, Plus, Redo2, RotateCcw, RotateCw, Save, ScanText, Search, ShieldCheck, Signature, Sparkles, Square,
   Strikethrough, TextCursorInput, Trash2, Underline, Undo2, X, ZoomIn, ZoomOut, Check, ArrowUpRight, PencilLine, MessageSquareText,
@@ -450,7 +450,6 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
     const { x, y } = relative(event);
     const isPoint = activeKind === 'comment' || activeKind === 'link' || activeKind === 'trial-balance';
     const isRichBox = activeKind === 'text' || activeKind === 'callout';
-    const isShapeWithFill = isRichBox || activeKind === 'rectangle' || activeKind === 'circle';
     const isSig = activeKind === 'signature';
     // Text boxes start small and size to their text as the user types (see PdfRichTextBox auto-fit).
     const isAutoFit = activeKind === 'text';
@@ -460,7 +459,7 @@ function CanvasPage({ pdf, pageNumber, zoom, rotation, annotations, activeKind, 
       height: isPoint ? 4 : isAutoFit ? Math.min(3, 100 - y) : isRichBox ? 8 : isSig ? 11 : 5,
       ...(isAutoFit ? { autoFit: true } : {}),
       color: activeKind === 'comment' ? '#f59e0b' : activeKind === 'link' ? '#1C63A6' : activeKind === 'trial-balance' ? '#2563eb' : color,
-      ...(isShapeWithFill && fillColor ? { fillColor } : {}),
+      ...(isRichBox && fillColor ? { fillColor } : {}),
       ...(isRichBox && textColor ? { textColor } : {}),
     });
   };
@@ -1342,7 +1341,6 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
     }
     const stamped: PdfAnnotation = {
       ...annotation,
-      ...((annotation.kind === 'rectangle' || annotation.kind === 'circle') && (annotation.fillColor ?? activeFillColor) ? { fillColor: annotation.fillColor ?? activeFillColor } : {}),
       author: annotation.author ?? currentMentionUser.name,
       createdAt: annotation.createdAt ?? new Date().toISOString(),
     };
@@ -2177,7 +2175,6 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
         (item) => item.id === selectedAnnotationId && !['comment', 'link', 'trial-balance', 'image', 'calculation', 'redaction'].includes(item.kind),
       );
       const shownBorderColor = selectedStyleAnnotation?.color;
-      const shownFillColor = selectedStyleAnnotation?.fillColor;
       // Text box and callout colours live in the toolbar above the text, so the panel only points there.
       const selectedIsRichBox = selectedStyleAnnotation?.kind === 'text' || selectedStyleAnnotation?.kind === 'callout';
       return (
@@ -2191,17 +2188,11 @@ export function PdfWorkspace({ documentId, popout = false }: { documentId: strin
             <span className="w-10 shrink-0 text-xs text-foreground">Border</span>
             <div className="flex flex-wrap gap-1.5">{COLORS.map((color) => <button key={color} type="button" aria-label={`Colour ${color}`} onClick={() => { if (selectedStyleAnnotation) { updateAnnotation(selectedStyleAnnotation.id, { color }); } }} className={cn('h-5 w-5 rounded-[6px] border', shownBorderColor === color ? 'border-primary ring-2 ring-primary/40' : 'border-border')} style={{ backgroundColor: color }} />)}</div>
           </div>
-          {['rectangle', 'circle'].includes(selectedStyleAnnotation.kind) && <div className="flex items-center gap-2">
-            <span className="w-10 shrink-0 text-xs text-foreground">Fill</span>
-            <div className="flex flex-wrap gap-1.5">
-              <button type="button" aria-label="No fill" title="No fill" onClick={() => { if (selectedStyleAnnotation && (selectedStyleAnnotation.kind === 'text' || selectedStyleAnnotation.kind === 'callout' || selectedStyleAnnotation.kind === 'rectangle' || selectedStyleAnnotation.kind === 'circle')) { updateAnnotation(selectedStyleAnnotation.id, { fillColor: undefined }); } }} className={cn('flex h-5 w-5 items-center justify-center rounded-[6px] border bg-background text-foreground', !shownFillColor ? 'border-primary ring-2 ring-primary/40' : 'border-border')}><Ban className="h-3.5 w-3.5" /></button>
-              {['#ffffff', ...COLORS].map((color) => <button key={color} type="button" aria-label={`Fill colour ${color}`} onClick={() => { if (selectedStyleAnnotation && (selectedStyleAnnotation.kind === 'text' || selectedStyleAnnotation.kind === 'callout' || selectedStyleAnnotation.kind === 'rectangle' || selectedStyleAnnotation.kind === 'circle')) { updateAnnotation(selectedStyleAnnotation.id, { fillColor: color }); } }} className={cn('h-5 w-5 rounded-[6px] border', shownFillColor === color ? 'border-primary ring-2 ring-primary/40' : 'border-border')} style={{ backgroundColor: color }} />)}
-            </div>
-          </div>}
         </div>}
         <PdfDefaultStyleSection
           colors={COLORS}
           defaults={defaultStyle}
+          activeKind={activeKind}
           canSetFromSelected={!!selectedStyleAnnotation}
           onChange={applyDefaultStyle}
           onSetFromSelected={() => {

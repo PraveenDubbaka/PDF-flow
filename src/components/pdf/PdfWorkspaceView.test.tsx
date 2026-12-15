@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -126,19 +126,88 @@ describe('PDF editor workspace controls', () => {
     expect(savePdfAnnotationDefaults).not.toHaveBeenCalled();
   });
 
-  it('keeps selected annotation border and fill overrides independent of defaults', async () => {
-    await setup({ annotations: [{ id: 'shape', kind: 'rectangle', page: 1, x: 10, y: 10, width: 24, height: 8, color: '#ef4444', label: 'Shape' }] });
+  it('keeps selected shape border overrides independent of defaults and preserves its saved fill', async () => {
+    await setup({ annotations: [{ id: 'shape', kind: 'rectangle', page: 1, x: 10, y: 10, width: 24, height: 8, color: '#ef4444', fillColor: '#facc15', label: 'Shape' }] });
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     const shape = document.querySelector('[data-annotation-id="shape"]');
     if (!(shape instanceof HTMLElement)) throw new Error('Shape missing');
     fireEvent.click(shape);
-    fireEvent.click(screen.getByRole('button', { name: 'Colour #22c55e' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Fill colour #ffffff' }));
+    const overrides = screen.getByRole('group', { name: 'Selected annotation colours' });
+    expect(within(overrides).getByText('Border', { exact: true })).toBeInTheDocument();
+    expect(within(overrides).queryByText('Fill', { exact: true })).not.toBeInTheDocument();
+    expect(within(overrides).queryByRole('button', { name: 'No fill' })).not.toBeInTheDocument();
+    expect(within(overrides).queryByRole('button', { name: 'Fill colour #ffffff' })).not.toBeInTheDocument();
+    fireEvent.click(within(overrides).getByRole('button', { name: 'Colour #22c55e' }));
     expect(normalizeColorToHex(shape.style.borderColor)).toBe('#22c55e');
-    expect(normalizeColorToHex(shape.style.backgroundColor)).toBe('#ffffff');
+    expect(normalizeColorToHex(shape.style.backgroundColor)).toBe('#facc15');
     expect(savePdfAnnotationDefaults).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /^No fill$/ }));
-    expect(shape.style.backgroundColor).toBe('transparent');
+  });
+
+  it('does not apply a saved fill default to new rectangles or circles', async () => {
+    vi.mocked(loadPdfAnnotationDefaults).mockResolvedValue({ textColor: '#ef4444', borderColor: '#22c55e', fillColor: '#ffffff' });
+    await setup({ annotations: [{ id: 'saved-circle', kind: 'circle', page: 1, x: 10, y: 10, width: 24, height: 8, color: '#2563eb', fillColor: '#facc15', label: 'Saved circle' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const pageEl = document.querySelector('[data-pdf-page="1"]');
+    if (!(pageEl instanceof HTMLElement)) throw new Error('Page missing');
+    vi.spyOn(pageEl, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 612, height: 792, right: 612, bottom: 792, x: 0, y: 0, toJSON: () => ({}) });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rectangle' }));
+    fireEvent.click(pageEl, { clientX: 120, clientY: 160 });
+    fireEvent.click(screen.getByRole('button', { name: 'Circle' }));
+    fireEvent.click(pageEl, { clientX: 240, clientY: 320 });
+
+    await waitFor(() => {
+      const annotations = vi.mocked(persistPdfEditState).mock.calls.at(-1)?.[1].annotations;
+      expect(annotations?.filter((item) => item.id !== 'saved-circle')).toHaveLength(2);
+    });
+    const annotations = vi.mocked(persistPdfEditState).mock.calls.at(-1)?.[1].annotations ?? [];
+    expect(annotations.find((item) => item.kind === 'rectangle')).not.toHaveProperty('fillColor');
+    expect(annotations.find((item) => item.kind === 'circle' && item.id !== 'saved-circle')).not.toHaveProperty('fillColor');
+    expect(annotations.find((item) => item.id === 'saved-circle')?.fillColor).toBe('#facc15');
+    const savedCircle = document.querySelector('[data-annotation-id="saved-circle"]');
+    if (!(savedCircle instanceof HTMLElement)) throw new Error('Saved circle missing');
+    expect(normalizeColorToHex(savedCircle.style.backgroundColor)).toBe('#facc15');
+  });
+
+  it('shows only the default colour rows that apply to the active annotation tool', async () => {
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const defaults = screen.getByRole('region', { name: 'Default colours' });
+    const expectRows = (visible: string[], hidden: string[]) => {
+      for (const label of visible) expect(within(defaults).getByText(label, { exact: true })).toBeInTheDocument();
+      for (const label of hidden) expect(within(defaults).queryByText(label, { exact: true })).not.toBeInTheDocument();
+    };
+
+    expectRows(['Text colour', 'Border', 'Fill'], ['Colour']);
+    expect(within(defaults).getByRole('button', { name: 'Default border No border' })).toBeInTheDocument();
+
+    for (const tool of ['Text box', 'Callout']) {
+      fireEvent.click(screen.getByRole('button', { name: tool }));
+      expectRows(['Text colour', 'Border', 'Fill'], ['Colour']);
+      expect(within(defaults).getByRole('button', { name: 'Default border No border' })).toBeInTheDocument();
+    }
+
+    for (const tool of ['Rectangle', 'Circle', 'Arrow', 'Draw']) {
+      fireEvent.click(screen.getByRole('button', { name: tool }));
+      expectRows(['Border'], ['Text colour', 'Fill', 'Colour']);
+      expect(within(defaults).queryByRole('button', { name: 'Default border No border' })).not.toBeInTheDocument();
+      expect(within(defaults).getByRole('button', { name: 'Default border colour #22c55e' })).toHaveAttribute('aria-pressed', 'true');
+    }
+
+    for (const tool of ['Highlight', 'Underline', 'Strikeout', 'Squiggly']) {
+      fireEvent.click(screen.getByRole('button', { name: tool }));
+      expectRows(['Colour'], ['Text colour', 'Border', 'Fill']);
+      expect(within(defaults).queryByRole('button', { name: 'Default border No border' })).not.toBeInTheDocument();
+      expect(within(defaults).getByRole('button', { name: 'Default border colour #22c55e' })).toHaveAttribute('aria-pressed', 'true');
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Highlight' }));
+    fireEvent.click(within(defaults).getByRole('button', { name: 'Default border colour #2563eb' }));
+    expect(savePdfAnnotationDefaults).toHaveBeenLastCalledWith(expect.objectContaining({ borderColor: '#2563eb' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expectRows(['Text colour', 'Border', 'Fill'], ['Colour']);
+    expect(within(defaults).getByRole('button', { name: 'Default border No border' })).toBeInTheDocument();
   });
 
   it('omits Fit, Rotate view, and Print while keeping Download, Zoom, and centred edit-mode Undo/Redo', async () => {
